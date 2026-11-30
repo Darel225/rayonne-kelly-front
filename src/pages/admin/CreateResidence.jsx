@@ -2,6 +2,7 @@ import { compressImage } from '../../utils/compressImage';
 import { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Image as ImageIcon, Trash2, CheckCircle, AlertTriangle } from 'lucide-react';
+import { toast } from 'sonner';
 import Button from '../../components/common/Button';
 import api from '../../services/api';
 
