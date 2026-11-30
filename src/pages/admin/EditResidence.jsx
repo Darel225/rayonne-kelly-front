@@ -1,3 +1,4 @@
+import { compressImage } from '../../utils/compressImage';
 import { useState, useRef, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Image as ImageIcon, Trash2, MapPin } from 'lucide-react';
@@ -162,17 +163,35 @@ export default function EditResidence() {
 
   const fileInputRef = useRef(null);
 
-  const handleFileSelect = (e) => {
+  const handleFileSelect = async (e) => {
     if (!e.target.files || e.target.files.length === 0) return;
     
-    const filesArray = Array.from(e.target.files).map(file => ({
-      file,
-      preview: URL.createObjectURL(file)
-    }));
-    setNewImages(prev => [...prev, ...filesArray]);
-    
-    // Reset the input value so the same file can be uploaded again if needed
-    e.target.value = '';
+    const rawFiles = Array.from(e.target.files).filter(f => f.type.startsWith('image/'));
+    if (rawFiles.length === 0) {
+      toast.error("Seules les images sont acceptées.");
+      return;
+    }
+
+    const toastId = toast.loading(`Optimisation de ${rawFiles.length} photo(s)...`);
+
+    try {
+      const processedFiles = await Promise.all(
+        rawFiles.map(async (file) => {
+          const optimized = await compressImage(file);
+          return {
+            file: optimized,
+            preview: URL.createObjectURL(optimized)
+          };
+        })
+      );
+      setNewImages(prev => [...prev, ...processedFiles]);
+      toast.success(`${processedFiles.length} photo(s) prête(s) à être enregistrée(s).`, { id: toastId });
+    } catch (err) {
+      console.error("Erreur lors de l'optimisation des photos:", err);
+      toast.error("Erreur lors du traitement des photos.", { id: toastId });
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const handleRemoveExistingImage = (idToRemove, index) => {
@@ -358,13 +377,20 @@ export default function EditResidence() {
 
       if (newImages.length > 0) {
         await Promise.allSettled(
-          newImages.map(imgObj => {
+          newImages.map(async (imgObj) => {
+            // Sécurité supplémentaire : compression si fichier encore > 2Mo
+            const readyFile = imgObj.file.size > 2 * 1024 * 1024 
+              ? await compressImage(imgObj.file) 
+              : imgObj.file;
+
             const uploadData = new FormData();
-            uploadData.append('image', imgObj.file);
+            uploadData.append('image', readyFile);
             return api.post(`/residences/${id}/images`, uploadData, {
-              headers: { 'Content-Type': undefined } // Laisse Axios mettre le boundary
+              headers: { 'Content-Type': 'multipart/form-data' }
             }).catch(e => {
               console.error("Error uploading image", e);
+              const errMsg = e.response?.data?.error || e.message;
+              toast.error(`Échec sur ${imgObj.file.name} : ${errMsg}`);
               imageUpdateFailed = true;
             });
           })

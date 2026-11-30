@@ -1,3 +1,4 @@
+import { compressImage } from '../../utils/compressImage';
 import { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Image as ImageIcon, Trash2, CheckCircle, AlertTriangle } from 'lucide-react';
@@ -84,35 +85,39 @@ export default function CreateResidence() {
     }
   };
 
-  const handleFileSelect = (e) => {
+  const handleFileSelect = async (e) => {
     if (!e.target.files || e.target.files.length === 0) return;
     
     setImageError('');
-    const newImages = [];
-    
-    Array.from(e.target.files).forEach(file => {
-      if (!file.type.startsWith('image/')) {
-        setImageError("Seules les images sont acceptées.");
-        return;
-      }
-      if (file.size > 5 * 1024 * 1024) {
-        setImageError("Chaque image doit faire moins de 5 Mo.");
-        return;
-      }
-      newImages.push({
-        file,
-        preview: URL.createObjectURL(file)
-      });
-    });
-    
-    if (newImages.length > 0) {
+    const rawFiles = Array.from(e.target.files).filter(f => f.type.startsWith('image/'));
+    if (rawFiles.length === 0) {
+      setImageError("Seules les images sont acceptées.");
+      return;
+    }
+
+    const toastId = toast.loading(`Optimisation de ${rawFiles.length} photo(s)...`);
+
+    try {
+      const processedFiles = await Promise.all(
+        rawFiles.map(async (file) => {
+          const optimized = await compressImage(file);
+          return {
+            file: optimized,
+            preview: URL.createObjectURL(optimized)
+          };
+        })
+      );
       setFormData(prev => ({
         ...prev,
-        images: [...prev.images, ...newImages]
+        images: [...prev.images, ...processedFiles]
       }));
+      toast.success(`${processedFiles.length} photo(s) prête(s).`, { id: toastId });
+    } catch (err) {
+      console.error("Erreur optimisation", err);
+      setImageError("Erreur lors de l'optimisation des images.");
+    } finally {
+      e.target.value = '';
     }
-    
-    e.target.value = '';
   };
 
   const handleRemoveImage = (indexToRemove) => {
@@ -211,7 +216,7 @@ export default function CreateResidence() {
           
           return api.post(`/residences/${newResidenceId}/images`, uploadData, {
             headers: {
-              'Content-Type': undefined
+              'Content-Type': 'multipart/form-data'
             }
           }).then(res => ({ index, data: res })).catch(err => Promise.reject({ index, err }));
         })
